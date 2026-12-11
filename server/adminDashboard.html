@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Converter Pro — Admin Dashboard</title>
+  <style>
+    :root {
+      --bg: #F7F8FC;
+      --surface: #FFFFFF;
+      --border: #E7EAF0;
+      --text: #172033;
+      --muted: #64748B;
+      --primary: #635BFF;
+      --primary-hover: #5249F5;
+      --success: #16A34A;
+      --success-bg: #DCFCE7;
+      --danger: #DC2626;
+      --danger-bg: #FEE2E2;
+      --warn: #D97706;
+      --warn-bg: #FEF3C7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .hidden { display: none !important; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--surface); color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { background: #F1F5F9; }
+    .btn-danger { background: var(--danger-bg); color: var(--danger); }
+    .btn-danger:hover { background: #FECACA; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+
+    /* Login */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px;
+      box-shadow: 0 12px 32px rgba(23, 32, 51, 0.06);
+    }
+    .login-card h1 { margin: 0 0 6px; font-size: 22px; }
+    .login-card p { margin: 0 0 22px; color: var(--muted); font-size: 13px; }
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+    .field input, .field textarea, .field select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+    }
+    .field input:focus, .field textarea:focus, .field select:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(99, 91, 255, 0.12);
+    }
+    .error-msg {
+      background: var(--danger-bg);
+      color: var(--danger);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    /* Dashboard */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .brand-badge {
+      background: rgba(99, 91, 255, 0.1);
+      color: var(--primary);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 24px; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .stat-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat-value { font-size: 28px; font-weight: 700; margin-top: 6px; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn {
+      padding: 8px 14px;
+      border-radius: 9px;
+      border: none;
+      background: transparent;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active { background: rgba(99, 91, 255, 0.1); color: var(--primary); }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .toolbar input, .toolbar select {
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: #FAFBFC; }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .badge-active, .badge-ALLOWED { background: var(--success-bg); color: var(--success); }
+    .badge-inactive, .badge-DENIED_INACTIVE { background: var(--danger-bg); color: var(--danger); }
+    .badge-DENIED_NOT_FOUND { background: var(--warn-bg); color: var(--warn); }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 40px;
+      height: 22px;
+      vertical-align: middle;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #CBD5E1;
+      border-radius: 999px;
+      transition: 0.2s;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      bottom: 3px;
+      background: white;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+    .switch input:checked + .slider { background: var(--success); }
+    .switch input:checked + .slider:before { transform: translateX(18px); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+    }
+    .modal h2 { margin: 0 0 16px; font-size: 18px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+    .empty { text-align: center; padding: 36px 16px; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+  <!-- Login View -->
+  <div id="loginView" class="login-wrap">
+    <form id="loginForm" class="login-card">
+      <h1>Admin Login</h1>
+      <p>PDF Converter Pro — Web Device Authorization Portal</p>
+      <div id="loginError" class="error-msg hidden"></div>
+      <div class="field">
+        <label for="loginUsername">Admin Username</label>
+        <input id="loginUsername" type="text" required autocomplete="username" placeholder="admin" />
+      </div>
+      <div class="field">
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" type="password" required autocomplete="current-password" />
+      </div>
+      <button type="submit" class="btn btn-primary" style="width: 100%;">Sign In</button>
+    </form>
+  </div>
+
+  <!-- Dashboard View -->
+  <div id="dashboardView" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span>PDF Converter Pro</span>
+        <span class="brand-badge">Web Admin</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="adminLabel" style="font-size: 13px; color: var(--muted);"></span>
+        <button id="openPasswordModalBtn" class="btn btn-secondary btn-sm">Change Password</button>
+        <button id="logoutBtn" class="btn btn-secondary btn-sm">Logout</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="stats">
+        <div class="stat-card">
+          <div class="stat-label">Total Devices</div>
+          <div id="statTotal" class="stat-value">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Active Devices</div>
+          <div id="statActive" class="stat-value" style="color: var(--success);">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Inactive / Blocked</div>
+          <div id="statInactive" class="stat-value" style="color: var(--danger);">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Denied Attempts</div>
+          <div id="statDenied" class="stat-value" style="color: var(--warn);">0</div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div class="tabs">
+            <button id="tabDevices" class="tab-btn active">Authorized Devices</button>
+            <button id="tabLogs" class="tab-btn">Recent Auth Logs</button>
+          </div>
+          <div id="devicesToolbar" class="toolbar">
+            <input id="searchInput" type="search" placeholder="Search name or serial..." />
+            <select id="statusFilter">
+              <option value="all">All Statuses</option>
+              <option value="active">Active Only</option>
+              <option value="inactive">Inactive Only</option>
+            </select>
+            <button id="addDeviceBtn" class="btn btn-primary">+ Register Device</button>
+          </div>
+          <div id="logsToolbar" class="toolbar hidden">
+            <button id="refreshLogsBtn" class="btn btn-secondary btn-sm">Refresh Logs</button>
+          </div>
+        </div>
+
+        <!-- Devices Table -->
+        <div id="devicesPanel" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>User / Device Name</th>
+                <th>Hard Drive Serial Number</th>
+                <th>Active</th>
+                <th>Last Seen</th>
+                <th>Last IP</th>
+                <th>Notes</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="devicesBody"></tbody>
+          </table>
+          <div id="devicesEmpty" class="empty hidden">No devices registered yet. Click "+ Register Device" to add one.</div>
+        </div>
+
+        <!-- Logs Table -->
+        <div id="logsPanel" class="table-wrap hidden">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Serial Number</th>
+                <th>PC Name</th>
+                <th>IP Address</th>
+                <th>Status</th>
+                <th>Quick Action</th>
+              </tr>
+            </thead>
+            <tbody id="logsBody"></tbody>
+          </table>
+          <div id="logsEmpty" class="empty hidden">No authentication attempts recorded yet.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add / Edit Device Modal -->
+  <div id="deviceModal" class="modal-backdrop hidden">
+    <form id="deviceForm" class="modal">
+      <h2 id="deviceModalTitle">Register Device</h2>
+      <div id="deviceFormError" class="error-msg hidden"></div>
+      <input id="deviceId" type="hidden" />
+      <div class="field">
+        <label for="deviceUserName">User / Device Name</label>
+        <input id="deviceUserName" type="text" required placeholder="e.g., Rahul - Office PC" />
+      </div>
+      <div class="field">
+        <label for="deviceSerial">Hard Drive Serial Number</label>
+        <input id="deviceSerial" type="text" required class="mono" placeholder="e.g., S4Z8NX0N123456" />
+      </div>
+      <div class="field">
+        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input id="deviceActive" type="checkbox" checked style="width: auto;" />
+          <span>Active (Allow this device to open PDF Converter Pro)</span>
+        </label>
+      </div>
+      <div class="field">
+        <label for="deviceNotes">Notes (Optional)</label>
+        <textarea id="deviceNotes" rows="2" placeholder="Department, branch, etc."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="cancelDeviceModal" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Device</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div id="passwordModal" class="modal-backdrop hidden">
+    <form id="passwordForm" class="modal">
+      <h2>Change Admin Password</h2>
+      <div id="passwordError" class="error-msg hidden"></div>
+      <div class="field">
+        <label for="currentPassword">Current Password</label>
+        <input id="currentPassword" type="password" required />
+      </div>
+      <div class="field">
+        <label for="newPassword">New Password (min 6 characters)</label>
+        <input id="newPassword" type="password" required minlength="6" />
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="cancelPasswordModal" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Update Password</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    const els = {
+      loginView: document.getElementById('loginView'),
+      dashboardView: document.getElementById('dashboardView'),
+      loginForm: document.getElementById('loginForm'),
+      loginError: document.getElementById('loginError'),
+      adminLabel: document.getElementById('adminLabel'),
+      logoutBtn: document.getElementById('logoutBtn'),
+      statTotal: document.getElementById('statTotal'),
+      statActive: document.getElementById('statActive'),
+      statInactive: document.getElementById('statInactive'),
+      statDenied: document.getElementById('statDenied'),
+      tabDevices: document.getElementById('tabDevices'),
+      tabLogs: document.getElementById('tabLogs'),
+      devicesToolbar: document.getElementById('devicesToolbar'),
+      logsToolbar: document.getElementById('logsToolbar'),
+      devicesPanel: document.getElementById('devicesPanel'),
+      logsPanel: document.getElementById('logsPanel'),
+      devicesBody: document.getElementById('devicesBody'),
+      devicesEmpty: document.getElementById('devicesEmpty'),
+      logsBody: document.getElementById('logsBody'),
+      logsEmpty: document.getElementById('logsEmpty'),
+      searchInput: document.getElementById('searchInput'),
+      statusFilter: document.getElementById('statusFilter'),
+      addDeviceBtn: document.getElementById('addDeviceBtn'),
+      refreshLogsBtn: document.getElementById('refreshLogsBtn'),
+      deviceModal: document.getElementById('deviceModal'),
+      deviceForm: document.getElementById('deviceForm'),
+      deviceModalTitle: document.getElementById('deviceModalTitle'),
+      deviceFormError: document.getElementById('deviceFormError'),
+      deviceId: document.getElementById('deviceId'),
+      deviceUserName: document.getElementById('deviceUserName'),
+      deviceSerial: document.getElementById('deviceSerial'),
+      deviceActive: document.getElementById('deviceActive'),
+      deviceNotes: document.getElementById('deviceNotes'),
+      cancelDeviceModal: document.getElementById('cancelDeviceModal'),
+      openPasswordModalBtn: document.getElementById('openPasswordModalBtn'),
+      passwordModal: document.getElementById('passwordModal'),
+      passwordForm: document.getElementById('passwordForm'),
+      passwordError: document.getElementById('passwordError'),
+      cancelPasswordModal: document.getElementById('cancelPasswordModal'),
+    };
+
+    let cachedDevices = [];
+
+    async function api(url, options = {}) {
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data.error || `Request failed (${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '—';
+      try { return new Date(iso).toLocaleString(); } catch { return iso; }
+    }
+
+    async function checkSession() {
+      try {
+        const data = await api('/api/admin/me');
+        els.adminLabel.textContent = `Signed in as ${data.admin.username}`;
+        els.loginView.classList.add('hidden');
+        els.dashboardView.classList.remove('hidden');
+        await refreshAll();
+      } catch {
+        els.dashboardView.classList.add('hidden');
+        els.loginView.classList.remove('hidden');
+      }
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadStats(), loadDevices(), loadLogs()]);
+    }
+
+    async function loadStats() {
+      const stats = await api('/api/admin/stats');
+      els.statTotal.textContent = stats.totalDevices;
+      els.statActive.textContent = stats.activeDevices;
+      els.statInactive.textContent = stats.inactiveDevices;
+      els.statDenied.textContent = stats.deniedAttempts;
+    }
+
+    async function loadDevices() {
+      const search = encodeURIComponent(els.searchInput.value.trim());
+      const status = encodeURIComponent(els.statusFilter.value);
+      const data = await api(`/api/admin/devices?search=${search}&status=${status}`);
+      cachedDevices = data.devices || [];
+      renderDevices();
+    }
+
+    function renderDevices() {
+      if (cachedDevices.length === 0) {
+        els.devicesBody.innerHTML = '';
+        els.devicesEmpty.classList.remove('hidden');
+        return;
+      }
+      els.devicesEmpty.classList.add('hidden');
+      els.devicesBody.innerHTML = cachedDevices.map((d) => `
+        <tr>
+          <td><strong>${escapeHtml(d.user_name)}</strong></td>
+          <td class="mono">${escapeHtml(d.serial_number)}</td>
+          <td>
+            <label class="switch" title="${d.is_active ? 'Active' : 'Inactive'}">
+              <input type="checkbox" ${d.is_active ? 'checked' : ''} data-toggle-id="${d.id}" />
+              <span class="slider"></span>
+            </label>
+          </td>
+          <td>${formatDate(d.last_seen_at)}</td>
+          <td class="mono">${escapeHtml(d.last_ip || '—')}</td>
+          <td>${escapeHtml(d.notes || '—')}</td>
+          <td>
+            <button class="btn btn-secondary btn-sm" data-edit-id="${d.id}">Edit</button>
+            <button class="btn btn-danger btn-sm" data-delete-id="${d.id}">Delete</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function loadLogs() {
+      const data = await api('/api/admin/logs?limit=60');
+      const logs = data.logs || [];
+      if (logs.length === 0) {
+        els.logsBody.innerHTML = '';
+        els.logsEmpty.classList.remove('hidden');
+        return;
+      }
+      els.logsEmpty.classList.add('hidden');
+      els.logsBody.innerHTML = logs.map((l) => `
+        <tr>
+          <td>${formatDate(l.attempted_at)}</td>
+          <td class="mono">${escapeHtml(l.serial_number)}</td>
+          <td>${escapeHtml(l.hostname || '—')}</td>
+          <td class="mono">${escapeHtml(l.ip_address || '—')}</td>
+          <td><span class="badge badge-${escapeHtml(l.status)}">${escapeHtml(l.status)}</span></td>
+          <td>
+            ${l.status === 'DENIED_NOT_FOUND' && l.serial_number !== 'EMPTY'
+              ? `<button class="btn btn-primary btn-sm" data-register-serial="${escapeHtml(l.serial_number)}" data-register-host="${escapeHtml(l.hostname || '')}">Register</button>`
+              : '—'}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openDeviceModal(device = null, prefill = null) {
+      els.deviceFormError.classList.add('hidden');
+      if (device) {
+        els.deviceModalTitle.textContent = 'Edit Device';
+        els.deviceId.value = device.id;
+        els.deviceUserName.value = device.user_name;
+        els.deviceSerial.value = device.serial_number;
+        els.deviceActive.checked = Boolean(device.is_active);
+        els.deviceNotes.value = device.notes || '';
+      } else {
+        els.deviceModalTitle.textContent = 'Register New Device';
+        els.deviceId.value = '';
+        els.deviceUserName.value = prefill?.hostname || '';
+        els.deviceSerial.value = prefill?.serial || '';
+        els.deviceActive.checked = true;
+        els.deviceNotes.value = '';
+      }
+      els.deviceModal.classList.remove('hidden');
+      els.deviceUserName.focus();
+    }
+
+    els.loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      els.loginError.classList.add('hidden');
+      try {
+        await api('/api/admin/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('loginUsername').value,
+            password: document.getElementById('loginPassword').value,
+          }),
+        });
+        document.getElementById('loginPassword').value = '';
+        await checkSession();
+      } catch (err) {
+        els.loginError.textContent = err.message;
+        els.loginError.classList.remove('hidden');
+      }
+    });
+
+    els.logoutBtn.addEventListener('click', async () => {
+      await api('/api/admin/logout', { method: 'POST' });
+      await checkSession();
+    });
+
+    els.tabDevices.addEventListener('click', () => {
+      els.tabDevices.classList.add('active');
+      els.tabLogs.classList.remove('active');
+      els.devicesPanel.classList.remove('hidden');
+      els.devicesToolbar.classList.remove('hidden');
+      els.logsPanel.classList.add('hidden');
+      els.logsToolbar.classList.add('hidden');
+    });
+
+    els.tabLogs.addEventListener('click', () => {
+      els.tabLogs.classList.add('active');
+      els.tabDevices.classList.remove('active');
+      els.logsPanel.classList.remove('hidden');
+      els.logsToolbar.classList.remove('hidden');
+      els.devicesPanel.classList.add('hidden');
+      els.devicesToolbar.classList.add('hidden');
+      loadLogs();
+    });
+
+    els.searchInput.addEventListener('input', loadDevices);
+    els.statusFilter.addEventListener('change', loadDevices);
+    els.refreshLogsBtn.addEventListener('click', loadLogs);
+    els.addDeviceBtn.addEventListener('click', () => openDeviceModal());
+    els.cancelDeviceModal.addEventListener('click', () => els.deviceModal.classList.add('hidden'));
+
+    els.deviceForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      els.deviceFormError.classList.add('hidden');
+      const id = els.deviceId.value;
+      const payload = {
+        userName: els.deviceUserName.value.trim(),
+        serialNumber: els.deviceSerial.value.trim().toUpperCase(),
+        isActive: els.deviceActive.checked,
+        notes: els.deviceNotes.value.trim(),
+      };
+      try {
+        if (id) {
+          await api(`/api/admin/devices/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        } else {
+          await api('/api/admin/devices', { method: 'POST', body: JSON.stringify(payload) });
+        }
+        els.deviceModal.classList.add('hidden');
+        await refreshAll();
+      } catch (err) {
+        els.deviceFormError.textContent = err.message;
+        els.deviceFormError.classList.remove('hidden');
+      }
+    });
+
+    els.devicesBody.addEventListener('change', async (e) => {
+      const toggleId = e.target.getAttribute('data-toggle-id');
+      if (!toggleId) return;
+      await api(`/api/admin/devices/${toggleId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isActive: e.target.checked }),
+      });
+      await refreshAll();
+    });
+
+    els.devicesBody.addEventListener('click', async (e) => {
+      const editId = e.target.getAttribute('data-edit-id');
+      if (editId) {
+        const device = cachedDevices.find((d) => String(d.id) === editId);
+        if (device) openDeviceModal(device);
+        return;
+      }
+      const deleteId = e.target.getAttribute('data-delete-id');
+      if (deleteId) {
+        if (!confirm('Delete this device? It will no longer be able to open PDF Converter Pro.')) return;
+        await api(`/api/admin/devices/${deleteId}`, { method: 'DELETE' });
+        await refreshAll();
+      }
+    });
+
+    els.logsBody.addEventListener('click', (e) => {
+      const serial = e.target.getAttribute('data-register-serial');
+      if (!serial) return;
+      const hostname = e.target.getAttribute('data-register-host') || '';
+      openDeviceModal(null, { serial, hostname });
+    });
+
+    els.openPasswordModalBtn.addEventListener('click', () => {
+      els.passwordError.classList.add('hidden');
+      els.passwordForm.reset();
+      els.passwordModal.classList.remove('hidden');
+    });
+    els.cancelPasswordModal.addEventListener('click', () => els.passwordModal.classList.add('hidden'));
+
+    els.passwordForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      els.passwordError.classList.add('hidden');
+      try {
+        await api('/api/admin/change-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            currentPassword: document.getElementById('currentPassword').value,
+            newPassword: document.getElementById('newPassword').value,
+          }),
+        });
+        els.passwordModal.classList.add('hidden');
+        alert('Admin password updated.');
+      } catch (err) {
+        els.passwordError.textContent = err.message;
+        els.passwordError.classList.remove('hidden');
+      }
+    });
+
+    checkSession();
+  </script>
+</body>
+</html>

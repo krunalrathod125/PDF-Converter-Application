@@ -1,0 +1,85 @@
+{
+  "name": "pdf-converter-pro",
+  "version": "1.0.0",
+  "description": "All-in-one offline PDF utility desktop application for Windows.",
+  "main": "electron/main.js",
+  "author": "PDF Converter Pro",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "electron:dev": "concurrently -k -n VITE,ELECTRON -c cyan,green \"vite\" \"wait-on http://127.0.0.1:5173 && electron .\"",
+    "electron:start": "electron .",
+    "dist:win": "vite build && electron-builder --win",
+    "serve:download": "node server/downloadServer.js",
+    "serve:auth": "node server/authServer.js",
+    "test": "node tests/runTests.js"
+  },
+  "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
+    "docx": "^9.16.2",
+    "lucide-react": "^1.89.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "sharp": "^0.35.6",
+    "sql.js": "^1.17.0",
+    "uuid": "^14.0.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.2",
+    "wait-on": "^9.5.1"
+  },
+  "build": {
+    "appId": "com.pdfconverter.pro",
+    "productName": "PDF Converter Pro",
+    "copyright": "Copyright © 2026 PDF Converter Pro",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "resources/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/sharp/**/*",
+      "node_modules/@img/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "resources/icon.png"
+    },
+    "nsis": {
+      "artifactName": "${productName}-${version}-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-Portable.${ext}"
+    }
+  }
+}
