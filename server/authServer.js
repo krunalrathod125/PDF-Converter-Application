@@ -169,7 +169,7 @@ function createAuthServer() {
       // Public Desktop App Device Verification
       if (method === 'POST' && pathname === '/api/auth/verify-device') {
         const body = await readJsonBody(req);
-        const result = verifyDeviceAccess({
+        const result = await verifyDeviceAccess({
           serialNumber: body.serialNumber,
           hostname: body.hostname,
           appVersion: body.appVersion,
@@ -181,7 +181,7 @@ function createAuthServer() {
       // Admin Login
       if (method === 'POST' && pathname === '/api/admin/login') {
         const body = await readJsonBody(req);
-        const admin = verifyAdminCredentials(body.username, body.password);
+        const admin = await verifyAdminCredentials(body.username, body.password);
         if (!admin) {
           return sendJson(res, 401, { error: 'Invalid username or password.' });
         }
@@ -220,23 +220,23 @@ function createAuthServer() {
 
         if (method === 'POST' && pathname === '/api/admin/change-password') {
           const body = await readJsonBody(req);
-          const result = updateAdminPassword(adminSession.id, body.currentPassword, body.newPassword);
+          const result = await updateAdminPassword(adminSession.id, body.currentPassword, body.newPassword);
           return sendJson(res, result.ok ? 200 : 400, result);
         }
 
         if (method === 'GET' && pathname === '/api/admin/stats') {
-          return sendJson(res, 200, getDashboardStats());
+          return sendJson(res, 200, await getDashboardStats());
         }
 
         if (method === 'GET' && pathname === '/api/admin/devices') {
           const search = parsedUrl.searchParams.get('search') || '';
           const status = parsedUrl.searchParams.get('status') || 'all';
-          return sendJson(res, 200, { devices: listDevices({ search, status }) });
+          return sendJson(res, 200, { devices: await listDevices({ search, status }) });
         }
 
         if (method === 'POST' && pathname === '/api/admin/devices') {
           const body = await readJsonBody(req);
-          const created = createDevice({
+          const created = await createDevice({
             userName: body.userName,
             serialNumber: body.serialNumber,
             isActive: body.isActive !== false,
@@ -250,18 +250,18 @@ function createAuthServer() {
           const deviceId = Number(deviceMatch[1]);
           if (method === 'PATCH') {
             const body = await readJsonBody(req);
-            const updated = updateDevice(deviceId, body);
+            const updated = await updateDevice(deviceId, body);
             return sendJson(res, 200, { device: updated });
           }
           if (method === 'DELETE') {
-            const deleted = deleteDevice(deviceId);
+            const deleted = await deleteDevice(deviceId);
             return sendJson(res, 200, deleted);
           }
         }
 
         if (method === 'GET' && pathname === '/api/admin/logs') {
           const limit = parsedUrl.searchParams.get('limit') || 50;
-          return sendJson(res, 200, { logs: listAuthLogs(limit) });
+          return sendJson(res, 200, { logs: await listAuthLogs(limit) });
         }
       }
 
@@ -272,8 +272,8 @@ function createAuthServer() {
   });
 }
 
-async function startAuthServer(port = DEFAULT_PORT, dbPath = null) {
-  await initAuthDb(dbPath);
+async function startAuthServer(port = DEFAULT_PORT, pgConfig = {}) {
+  await initAuthDb(pgConfig);
   const server = createAuthServer();
   await new Promise((resolve) => server.listen(port, '0.0.0.0', resolve));
   return server;

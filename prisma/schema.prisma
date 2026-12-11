@@ -1,0 +1,43 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Admin {
+  id            Int       @id
+  username      String    @unique
+  password_hash String
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  last_login_at DateTime? @db.Timestamptz(6)
+
+  @@map("admins")
+}
+
+model AuthorizedDevice {
+  id            Int       @id @default(autoincrement())
+  user_name     String
+  serial_number String    @unique
+  is_active     Boolean   @default(true)
+  notes         String?   @default("")
+  last_seen_at  DateTime? @db.Timestamptz(6)
+  last_ip       String?
+  app_version   String?
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  @@map("authorized_devices")
+}
+
+model AuthLog {
+  id            Int      @id @default(autoincrement())
+  serial_number String
+  hostname      String?  @default("")
+  status        String
+  ip_address    String?  @default("")
+  attempted_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("auth_logs")
+}

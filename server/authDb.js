@@ -1,10 +1,7 @@
-const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
-const initSqlJs = require('sql.js');
+const { Pool } = require('pg');
 
-let db = null;
-let dbFilePath = null;
+let pool = null;
 
 function normalizeSerial(serial) {
   return String(serial || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -26,130 +23,140 @@ function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
 }
 
-function saveDatabase() {
-  if (!db || !dbFilePath) return;
-  const dir = path.dirname(dbFilePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+function getPoolConfig(overrides = {}) {
+  if (overrides.connectionString || process.env.DATABASE_URL) {
+    return {
+      connectionString: overrides.connectionString || process.env.DATABASE_URL,
+      ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false,
+    };
   }
-  const data = db.export();
-  const buffer = Buffer.from(data);
-  const tmpPath = `${dbFilePath}.tmp`;
-  fs.writeFileSync(tmpPath, buffer);
-  fs.renameSync(tmpPath, dbFilePath);
+
+  return {
+    host: overrides.host || process.env.PGHOST || '127.0.0.1',
+    port: Number(overrides.port || process.env.PGPORT || 5432),
+    user: overrides.user || process.env.PGUSER || 'postgres',
+    password: overrides.password !== undefined ? overrides.password : (process.env.PGPASSWORD || 'postgres'),
+    database: overrides.database || process.env.PGDATABASE || 'pdf_converter_auth',
+    ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false,
+  };
 }
 
-function queryAll(sql, params = []) {
-  if (!db) throw new Error('Auth database is not initialized.');
-  const stmt = db.prepare(sql);
-  stmt.bind(params);
-  const rows = [];
-  while (stmt.step()) {
-    rows.push(stmt.getAsObject());
-  }
-  stmt.free();
-  return rows;
-}
+async function ensureDatabaseExists(cfg) {
+  if (cfg.connectionString || !cfg.database) return;
 
-function queryGet(sql, params = []) {
-  const rows = queryAll(sql, params);
-  return rows.length > 0 ? rows[0] : null;
-}
-
-function runQuery(sql, params = []) {
-  if (!db) throw new Error('Auth database is not initialized.');
-  db.run(sql, params);
-  saveDatabase();
-}
-
-async function initAuthDb(customPath = null) {
-  if (db) return db;
-
-  const SQL = await initSqlJs({
-    locateFile: (file) => path.join(path.dirname(require.resolve('sql.js')), file),
+  const adminPool = new Pool({
+    host: cfg.host,
+    port: cfg.port,
+    user: cfg.user,
+    password: cfg.password,
+    database: 'postgres',
+    ssl: cfg.ssl,
   });
 
-  dbFilePath = customPath || process.env.AUTH_DB_PATH || path.join(__dirname, 'data', 'auth.sqlite');
-  const dir = path.dirname(dbFilePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    const check = await adminPool.query('SELECT 1 FROM pg_database WHERE datname = $1', [cfg.database]);
+    if (check.rowCount === 0) {
+      const safeName = cfg.database.replace(/"/g, '""');
+      await adminPool.query(`CREATE DATABASE "${safeName}"`);
+      console.log(`[AUTH] Created PostgreSQL database "${cfg.database}".`);
+    }
+  } finally {
+    await adminPool.end();
   }
+}
 
-  if (fs.existsSync(dbFilePath)) {
-    const buffer = fs.readFileSync(dbFilePath);
-    db = new SQL.Database(buffer);
-  } else {
-    db = new SQL.Database();
+function getPool() {
+  if (!pool) {
+    throw new Error('PostgreSQL auth pool is not initialized.');
   }
+  return pool;
+}
 
-  db.run(`
+async function initAuthDb(overrides = {}) {
+  if (pool) return pool;
+
+  const cfg = getPoolConfig(overrides);
+  await ensureDatabaseExists(cfg);
+
+  pool = new Pool(cfg);
+  await pool.query('SELECT 1');
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS admins (
       id INTEGER PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      last_login_at TEXT
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_login_at TIMESTAMPTZ
     );
   `);
 
-  db.run(`
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS authorized_devices (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id SERIAL PRIMARY KEY,
       user_name TEXT NOT NULL,
       serial_number TEXT UNIQUE NOT NULL,
-      is_active INTEGER NOT NULL DEFAULT 1,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
       notes TEXT DEFAULT '',
-      last_seen_at TEXT,
+      last_seen_at TIMESTAMPTZ,
       last_ip TEXT,
       app_version TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
 
-  db.run(`
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS auth_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      id SERIAL PRIMARY KEY,
       serial_number TEXT NOT NULL,
       hostname TEXT DEFAULT '',
       status TEXT NOT NULL,
       ip_address TEXT DEFAULT '',
-      attempted_at TEXT NOT NULL
+      attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
 
-  // Seed single admin profile if none exists
-  const existingAdmin = queryGet('SELECT id FROM admins LIMIT 1');
-  if (!existingAdmin) {
+  const existingAdmin = await pool.query('SELECT id FROM admins LIMIT 1');
+  if (existingAdmin.rowCount === 0) {
     const username = (process.env.ADMIN_USERNAME || 'admin').trim();
     const password = process.env.ADMIN_PASSWORD || 'admin123';
-    const now = new Date().toISOString();
-    db.run(
-      'INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, ?, ?, ?)',
-      [username, hashPassword(password), now]
+    await pool.query(
+      'INSERT INTO admins (id, username, password_hash) VALUES (1, $1, $2) ON CONFLICT (id) DO NOTHING',
+      [username, hashPassword(password)]
     );
     if (!process.env.ADMIN_PASSWORD) {
       console.warn('[AUTH] Seeded default admin profile (username: "admin", password: "admin123"). Please change this password in the Web Admin Dashboard.');
     }
   }
 
-  saveDatabase();
-  return db;
+  return pool;
 }
 
-function verifyAdminCredentials(username, password) {
+async function closeAuthDb() {
+  if (pool) {
+    await pool.end();
+    pool = null;
+  }
+}
+
+async function verifyAdminCredentials(username, password) {
+  const db = getPool();
   const cleanUser = String(username || '').trim();
-  const admin = queryGet('SELECT * FROM admins WHERE username = ?', [cleanUser]);
+  const res = await db.query('SELECT * FROM admins WHERE username = $1', [cleanUser]);
+  const admin = res.rows[0];
   if (!admin) return null;
   if (!verifyPassword(password, admin.password_hash)) return null;
 
   const now = new Date().toISOString();
-  runQuery('UPDATE admins SET last_login_at = ? WHERE id = ?', [now, admin.id]);
+  await db.query('UPDATE admins SET last_login_at = $1 WHERE id = $2', [now, admin.id]);
   return { id: admin.id, username: admin.username, lastLoginAt: now };
 }
 
-function updateAdminPassword(adminId, currentPassword, newPassword) {
-  const admin = queryGet('SELECT * FROM admins WHERE id = ?', [adminId]);
+async function updateAdminPassword(adminId, currentPassword, newPassword) {
+  const db = getPool();
+  const res = await db.query('SELECT * FROM admins WHERE id = $1', [adminId]);
+  const admin = res.rows[0];
   if (!admin) return { ok: false, error: 'Admin profile not found.' };
   if (!verifyPassword(currentPassword, admin.password_hash)) {
     return { ok: false, error: 'Current password is incorrect.' };
@@ -157,18 +164,20 @@ function updateAdminPassword(adminId, currentPassword, newPassword) {
   if (!newPassword || String(newPassword).length < 6) {
     return { ok: false, error: 'New password must be at least 6 characters.' };
   }
-  runQuery('UPDATE admins SET password_hash = ? WHERE id = ?', [hashPassword(newPassword), adminId]);
+  await db.query('UPDATE admins SET password_hash = $1 WHERE id = $2', [hashPassword(newPassword), adminId]);
   return { ok: true };
 }
 
-function verifyDeviceAccess({ serialNumber, hostname = '', appVersion = '', ipAddress = '' }) {
+async function verifyDeviceAccess({ serialNumber, hostname = '', appVersion = '', ipAddress = '' }) {
+  const db = getPool();
   const normalized = normalizeSerial(serialNumber);
-  const now = new Date().toISOString();
+  const safeHost = String(hostname).slice(0, 120);
+  const safeIp = String(ipAddress).slice(0, 64);
 
   if (!normalized) {
-    runQuery(
-      'INSERT INTO auth_logs (serial_number, hostname, status, ip_address, attempted_at) VALUES (?, ?, ?, ?, ?)',
-      ['EMPTY', String(hostname).slice(0, 120), 'DENIED_NOT_FOUND', String(ipAddress).slice(0, 64), now]
+    await db.query(
+      'INSERT INTO auth_logs (serial_number, hostname, status, ip_address) VALUES ($1, $2, $3, $4)',
+      ['EMPTY', safeHost, 'DENIED_NOT_FOUND', safeIp]
     );
     return {
       authorized: false,
@@ -177,12 +186,13 @@ function verifyDeviceAccess({ serialNumber, hostname = '', appVersion = '', ipAd
     };
   }
 
-  const device = queryGet('SELECT * FROM authorized_devices WHERE serial_number = ?', [normalized]);
+  const res = await db.query('SELECT * FROM authorized_devices WHERE serial_number = $1', [normalized]);
+  const device = res.rows[0];
 
   if (!device) {
-    runQuery(
-      'INSERT INTO auth_logs (serial_number, hostname, status, ip_address, attempted_at) VALUES (?, ?, ?, ?, ?)',
-      [normalized, String(hostname).slice(0, 120), 'DENIED_NOT_FOUND', String(ipAddress).slice(0, 64), now]
+    await db.query(
+      'INSERT INTO auth_logs (serial_number, hostname, status, ip_address) VALUES ($1, $2, $3, $4)',
+      [normalized, safeHost, 'DENIED_NOT_FOUND', safeIp]
     );
     return {
       authorized: false,
@@ -192,10 +202,10 @@ function verifyDeviceAccess({ serialNumber, hostname = '', appVersion = '', ipAd
     };
   }
 
-  if (Number(device.is_active) !== 1) {
-    runQuery(
-      'INSERT INTO auth_logs (serial_number, hostname, status, ip_address, attempted_at) VALUES (?, ?, ?, ?, ?)',
-      [normalized, String(hostname).slice(0, 120), 'DENIED_INACTIVE', String(ipAddress).slice(0, 64), now]
+  if (!device.is_active) {
+    await db.query(
+      'INSERT INTO auth_logs (serial_number, hostname, status, ip_address) VALUES ($1, $2, $3, $4)',
+      [normalized, safeHost, 'DENIED_INACTIVE', safeIp]
     );
     return {
       authorized: false,
@@ -206,13 +216,13 @@ function verifyDeviceAccess({ serialNumber, hostname = '', appVersion = '', ipAd
     };
   }
 
-  runQuery(
-    'UPDATE authorized_devices SET last_seen_at = ?, last_ip = ?, app_version = ?, updated_at = ? WHERE id = ?',
-    [now, String(ipAddress).slice(0, 64), String(appVersion).slice(0, 32), now, device.id]
+  await db.query(
+    'UPDATE authorized_devices SET last_seen_at = NOW(), last_ip = $1, app_version = $2, updated_at = NOW() WHERE id = $3',
+    [safeIp, String(appVersion).slice(0, 32), device.id]
   );
-  runQuery(
-    'INSERT INTO auth_logs (serial_number, hostname, status, ip_address, attempted_at) VALUES (?, ?, ?, ?, ?)',
-    [normalized, String(hostname).slice(0, 120), 'ALLOWED', String(ipAddress).slice(0, 64), now]
+  await db.query(
+    'INSERT INTO auth_logs (serial_number, hostname, status, ip_address) VALUES ($1, $2, $3, $4)',
+    [normalized, safeHost, 'ALLOWED', safeIp]
   );
 
   return {
@@ -224,106 +234,122 @@ function verifyDeviceAccess({ serialNumber, hostname = '', appVersion = '', ipAd
   };
 }
 
-function listDevices({ search = '', status = 'all' } = {}) {
+async function listDevices({ search = '', status = 'all' } = {}) {
+  const db = getPool();
   const conditions = [];
   const params = [];
 
-  const q = String(search || '').trim().toLowerCase();
+  const q = String(search || '').trim();
   if (q) {
-    conditions.push('(LOWER(user_name) LIKE ? OR LOWER(serial_number) LIKE ? OR LOWER(notes) LIKE ?)');
-    params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    params.push(`%${q}%`);
+    const idx = params.length;
+    conditions.push(`(user_name ILIKE $${idx} OR serial_number ILIKE $${idx} OR notes ILIKE $${idx})`);
   }
 
   if (status === 'active') {
-    conditions.push('is_active = 1');
+    conditions.push('is_active = TRUE');
   } else if (status === 'inactive') {
-    conditions.push('is_active = 0');
+    conditions.push('is_active = FALSE');
   }
 
   const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  return queryAll(`SELECT * FROM authorized_devices ${whereClause} ORDER BY id DESC`, params);
+  const res = await db.query(`SELECT * FROM authorized_devices ${whereClause} ORDER BY id DESC`, params);
+  return res.rows;
 }
 
-function createDevice({ userName, serialNumber, isActive = true, notes = '' }) {
+async function createDevice({ userName, serialNumber, isActive = true, notes = '' }) {
+  const db = getPool();
   const cleanName = String(userName || '').trim();
   const normalized = normalizeSerial(serialNumber);
 
   if (!cleanName) throw new Error('User / Device Name is required.');
   if (!normalized) throw new Error('Hard Drive Serial Number is required.');
 
-  const existing = queryGet('SELECT id FROM authorized_devices WHERE serial_number = ?', [normalized]);
-  if (existing) {
+  const existing = await db.query('SELECT id FROM authorized_devices WHERE serial_number = $1', [normalized]);
+  if (existing.rowCount > 0) {
     throw new Error(`Serial number "${normalized}" is already registered.`);
   }
 
-  const now = new Date().toISOString();
-  runQuery(
-    `INSERT INTO authorized_devices (user_name, serial_number, is_active, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [cleanName, normalized, isActive ? 1 : 0, String(notes || '').trim(), now, now]
+  const res = await db.query(
+    `INSERT INTO authorized_devices (user_name, serial_number, is_active, notes)
+     VALUES ($1, $2, $3, $4)
+     RETURNING *`,
+    [cleanName, normalized, Boolean(isActive), String(notes || '').trim()]
   );
 
-  return queryGet('SELECT * FROM authorized_devices WHERE serial_number = ?', [normalized]);
+  return res.rows[0];
 }
 
-function updateDevice(id, updates = {}) {
+async function updateDevice(id, updates = {}) {
+  const db = getPool();
   const deviceId = Number(id);
-  const existing = queryGet('SELECT * FROM authorized_devices WHERE id = ?', [deviceId]);
+  const existingRes = await db.query('SELECT * FROM authorized_devices WHERE id = $1', [deviceId]);
+  const existing = existingRes.rows[0];
   if (!existing) throw new Error('Device not found.');
 
   const userName = updates.userName !== undefined ? String(updates.userName).trim() : existing.user_name;
   const serialNumber = updates.serialNumber !== undefined ? normalizeSerial(updates.serialNumber) : existing.serial_number;
-  const isActive = updates.isActive !== undefined ? (updates.isActive ? 1 : 0) : existing.is_active;
+  const isActive = updates.isActive !== undefined ? Boolean(updates.isActive) : existing.is_active;
   const notes = updates.notes !== undefined ? String(updates.notes).trim() : existing.notes;
 
   if (!userName) throw new Error('User / Device Name cannot be empty.');
   if (!serialNumber) throw new Error('Hard Drive Serial Number cannot be empty.');
 
-  const duplicate = queryGet('SELECT id FROM authorized_devices WHERE serial_number = ? AND id != ?', [serialNumber, deviceId]);
-  if (duplicate) {
+  const duplicate = await db.query(
+    'SELECT id FROM authorized_devices WHERE serial_number = $1 AND id != $2',
+    [serialNumber, deviceId]
+  );
+  if (duplicate.rowCount > 0) {
     throw new Error(`Another device already uses serial number "${serialNumber}".`);
   }
 
-  const now = new Date().toISOString();
-  runQuery(
+  const res = await db.query(
     `UPDATE authorized_devices
-     SET user_name = ?, serial_number = ?, is_active = ?, notes = ?, updated_at = ?
-     WHERE id = ?`,
-    [userName, serialNumber, isActive, notes, now, deviceId]
+     SET user_name = $1, serial_number = $2, is_active = $3, notes = $4, updated_at = NOW()
+     WHERE id = $5
+     RETURNING *`,
+    [userName, serialNumber, isActive, notes, deviceId]
   );
 
-  return queryGet('SELECT * FROM authorized_devices WHERE id = ?', [deviceId]);
+  return res.rows[0];
 }
 
-function deleteDevice(id) {
+async function deleteDevice(id) {
+  const db = getPool();
   const deviceId = Number(id);
-  const existing = queryGet('SELECT id FROM authorized_devices WHERE id = ?', [deviceId]);
-  if (!existing) throw new Error('Device not found.');
-  runQuery('DELETE FROM authorized_devices WHERE id = ?', [deviceId]);
+  const res = await db.query('DELETE FROM authorized_devices WHERE id = $1 RETURNING id', [deviceId]);
+  if (res.rowCount === 0) throw new Error('Device not found.');
   return { deleted: true, id: deviceId };
 }
 
-function listAuthLogs(limit = 50) {
+async function listAuthLogs(limit = 50) {
+  const db = getPool();
   const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
-  return queryAll(`SELECT * FROM auth_logs ORDER BY id DESC LIMIT ?`, [safeLimit]);
+  const res = await db.query('SELECT * FROM auth_logs ORDER BY id DESC LIMIT $1', [safeLimit]);
+  return res.rows;
 }
 
-function getDashboardStats() {
-  const totalRow = queryGet('SELECT COUNT(*) as count FROM authorized_devices');
-  const activeRow = queryGet('SELECT COUNT(*) as count FROM authorized_devices WHERE is_active = 1');
-  const inactiveRow = queryGet('SELECT COUNT(*) as count FROM authorized_devices WHERE is_active = 0');
-  const deniedRow = queryGet("SELECT COUNT(*) as count FROM auth_logs WHERE status != 'ALLOWED'");
-
+async function getDashboardStats() {
+  const db = getPool();
+  const res = await db.query(`
+    SELECT
+      (SELECT COUNT(*)::int FROM authorized_devices) AS total_devices,
+      (SELECT COUNT(*)::int FROM authorized_devices WHERE is_active = TRUE) AS active_devices,
+      (SELECT COUNT(*)::int FROM authorized_devices WHERE is_active = FALSE) AS inactive_devices,
+      (SELECT COUNT(*)::int FROM auth_logs WHERE status != 'ALLOWED') AS denied_attempts
+  `);
+  const row = res.rows[0] || {};
   return {
-    totalDevices: Number(totalRow?.count || 0),
-    activeDevices: Number(activeRow?.count || 0),
-    inactiveDevices: Number(inactiveRow?.count || 0),
-    deniedAttempts: Number(deniedRow?.count || 0),
+    totalDevices: Number(row.total_devices || 0),
+    activeDevices: Number(row.active_devices || 0),
+    inactiveDevices: Number(row.inactive_devices || 0),
+    deniedAttempts: Number(row.denied_attempts || 0),
   };
 }
 
 module.exports = {
   initAuthDb,
+  closeAuthDb,
   normalizeSerial,
   verifyAdminCredentials,
   updateAdminPassword,
